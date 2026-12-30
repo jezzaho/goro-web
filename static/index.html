@@ -601,24 +601,7 @@
       <!-- Seasons -->
       <div class="section">
         <p class="section-label">Lub wybierz sezon</p>
-        <div class="season-row" role="radiogroup" aria-label="Wybierz sezon">
-          <div>
-            <input class="season-input" type="radio" id="s-S25" name="season" value="S25" />
-            <label class="season-chip" for="s-S25">S25 — Lato 2025</label>
-          </div>
-          <div>
-            <input class="season-input" type="radio" id="s-W25" name="season" value="W25" />
-            <label class="season-chip" for="s-W25">W25 — Zima 2025</label>
-          </div>
-          <div>
-            <input class="season-input" type="radio" id="s-S26" name="season" value="S26" />
-            <label class="season-chip" for="s-S26">S26 — Lato 2026</label>
-          </div>
-           <div>
-            <input class="season-input" type="radio" id="s-W26" name="season" value="W26" />
-            <label class="season-chip" for="s-W26">W26 — Zima 2026</label>
-          </div>
-        </div>
+        <div class="season-row" role="radiogroup" aria-label="Wybierz sezon"></div>
       </div>
 
       <!-- Separate days toggle -->
@@ -662,14 +645,6 @@
 </div><!-- /page -->
 
 <script>
-  /* ─── Season Dates ─── */
-  const SEASON_DATES = {
-    S25: { from: '2025-03-30', to: '2025-10-25' },
-    W25: { from: '2025-10-26', to: '2026-03-28' },
-    S26: { from: '2026-03-29', to: '2026-10-24' },
-    W26: { from: '2026-10-25', to: '2027-03-27' },
-  };
-
   /* ─── DOM refs ─── */
   const form         = document.getElementById('downloadForm');
   const dateFrom     = document.getElementById('date-from');
@@ -681,24 +656,109 @@
   const progressPct  = document.getElementById('progressPct');
   const progressStat = document.getElementById('progressStatus');
   const toastCont    = document.getElementById('toastContainer');
-  const seasonRadios = document.querySelectorAll('input[name="season"]');
+  const seasonRow    = document.querySelector('.season-row');
 
-  /* ─── Season → dates ─── */
-  seasonRadios.forEach(r => {
-    r.addEventListener('change', e => {
-      if (!e.target.checked) return;
-      const s = SEASON_DATES[e.target.value];
-      dateFrom.value = s.from;
-      dateTo.value   = s.to;
-      dateFrom.classList.remove('touched');
-      dateTo.classList.remove('touched');
+  /* ─── IATA Slot Seasons ─── */
+  function lastSunday(year, month) {
+    const date = new Date(year, month + 1, 0);
+    date.setDate(date.getDate() - date.getDay());
+    return date;
+  }
+
+  function formatDate(date) {
+    const year = date.getFullYear();
+    const month = String(date.getMonth() + 1).padStart(2, '0');
+    const day = String(date.getDate()).padStart(2, '0');
+    return `${year}-${month}-${day}`;
+  }
+
+  function seasonDates(type, year) {
+    const start = type === 'S'
+      ? lastSunday(year, 2)
+      : lastSunday(year, 9);
+    const end = type === 'S'
+      ? new Date(lastSunday(year, 9).getTime() - 86400000)
+      : new Date(lastSunday(year + 1, 2).getTime() - 86400000);
+    return { from: formatDate(start), to: formatDate(end), start, end };
+  }
+
+  function seasonCode(type, year) {
+    return `${type}${String(year).slice(-2)}`;
+  }
+
+  function renderSeasons() {
+    const now = new Date();
+    const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+    const candidates = [];
+
+    for (let year = today.getFullYear() - 1; year <= today.getFullYear() + 1; year++) {
+      for (const type of ['S', 'W']) {
+        const dates = seasonDates(type, year);
+        candidates.push({ type, year, code: seasonCode(type, year), ...dates });
+      }
+    }
+    candidates.sort((a, b) => a.start - b.start);
+
+    const currentIndex = candidates.findIndex(season =>
+      today >= season.start && today <= season.end
+    );
+    if (currentIndex === -1) return;
+
+    const visibleSeasons = candidates.slice(
+      Math.max(0, currentIndex - 2),
+      currentIndex + 2
+    );
+    seasonRow.replaceChildren();
+
+    visibleSeasons.forEach(season => {
+      const wrapper = document.createElement('div');
+      const input = document.createElement('input');
+      input.className = 'season-input';
+      input.type = 'radio';
+      input.id = `s-${season.code}`;
+      input.name = 'season';
+      input.value = season.code;
+
+      const label = document.createElement('label');
+      label.className = 'season-chip';
+      label.htmlFor = input.id;
+      label.textContent = `${season.code} — ${season.type === 'S' ? 'Lato' : 'Zima'} ${season.year}`;
+
+      wrapper.append(input, label);
+      seasonRow.append(wrapper);
     });
+  }
+
+  seasonRow.addEventListener('change', e => {
+    if (!e.target.matches('input[name="season"]')) return;
+    const match = e.target.value.match(/^([SW])(\d{2})$/);
+    if (!match) return;
+    const year = 2000 + Number(match[2]);
+    const season = seasonDates(match[1], year);
+    dateFrom.value = season.from;
+    dateTo.value = season.to;
+    dateFrom.classList.remove('touched');
+    dateTo.classList.remove('touched');
   });
+
+  renderSeasons();
+
+  function scheduleSeasonRefresh() {
+    const now = new Date();
+    const nextMidnight = new Date(
+      now.getFullYear(), now.getMonth(), now.getDate() + 1, 0, 0, 1
+    );
+    setTimeout(() => {
+      renderSeasons();
+      scheduleSeasonRefresh();
+    }, nextMidnight - now);
+  }
+  scheduleSeasonRefresh();
 
   /* Clear season selection on manual date change */
   [dateFrom, dateTo].forEach(inp => {
     inp.addEventListener('change', () => {
-      seasonRadios.forEach(r => r.checked = false);
+      seasonRow.querySelectorAll('input[name="season"]').forEach(r => r.checked = false);
     });
     inp.addEventListener('blur', () => inp.classList.add('touched'));
   });
